@@ -38,7 +38,34 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push image
+      # 1) Build the image locally only (not pushed yet)
+      - name: Build image (local, for scanning)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          load: true
+          push: false
+          tags: ${{ env.IMAGE_NAME }}:scan-${{ github.sha }}
+          build-args: |
+            VERSION=${{ github.run_number }}
+            GIT_COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ env.BUILD_DATE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 2) Security gate: stop here if the image has CRITICAL/HIGH vulnerabilities
+      - name: Trivy scan (gate before push)
+        # Pinned to the commit of v0.36.0 (tags can be moved; commit SHAs cannot)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_NAME }}:scan-${{ github.sha }}
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL,HIGH'
+
+      # 3) Only reached if the scan passed: push the same image (reuses the build cache)
+      - name: Push image
         uses: docker/build-push-action@v6
         with:
           context: .

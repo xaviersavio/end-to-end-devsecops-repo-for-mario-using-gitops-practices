@@ -8,10 +8,10 @@ on:
         description: 'Image tag to scan'
         required: true
         default: 'latest'
-  # Automatic run after the Docker build/push workflow finishes successfully
-  workflow_run:
-    workflows: ["Docker-build-push"]
-    types: [completed]
+  # Nightly re-scan to catch newly published vulnerabilities
+  # 18:00 UTC = 6am NZST / 7am NZDT
+  schedule:
+    - cron: '0 18 * * *'
 
 env:
   IMAGE_NAME: docker.io/xaviersavio1978/supermariagitops
@@ -24,8 +24,6 @@ jobs:
   run_container_image_scan_on_supermario_docker_image:
     name: trivy-image-scan
     runs-on: ubuntu-latest
-    # Skip if triggered by a failed build
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
 
     steps:
       - name: Login to Docker Hub
