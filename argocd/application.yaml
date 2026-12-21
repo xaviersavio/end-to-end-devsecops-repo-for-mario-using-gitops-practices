@@ -1,0 +1,25 @@
+# Argo CD Application: deploys everything in the k8s/ folder of this repo to the "mario" namespace.
+# Create it once with:  kubectl apply -f argocd/application.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: supermario
+  namespace: argocd # Applications live in the Argo CD namespace
+  finalizers:
+    # Deleting this Application also deletes the game's resources from the cluster
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/xaviersavio/end-to-end-devsecops-repo-for-mario-using-gitops-practices.git
+    targetRevision: main
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc # the cluster Argo CD runs in
+    namespace: mario
+  syncPolicy:
+    automated:
+      prune: true    # delete resources that are removed from Git
+      selfHeal: true # undo manual kubectl changes so the cluster always matches Git
+    syncOptions:
+      - CreateNamespace=true

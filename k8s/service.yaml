@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: supermario
+  namespace: mario
+  labels:
+    app: supermario
+spec:
+  type: LoadBalancer # public IP on AKS
+  # Optional: limit who can reach the game, e.g. ["118.148.147.61/32"]
+  # loadBalancerSourceRanges: []
+  selector:
+    app: supermario
+  ports:
+    - name: http
+      port: 80 # browse to http://<EXTERNAL-IP>
+      targetPort: http # container port 8080
+      protocol: TCP
