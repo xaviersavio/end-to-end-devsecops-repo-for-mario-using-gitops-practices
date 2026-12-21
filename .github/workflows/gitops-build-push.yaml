@@ -9,6 +9,7 @@ on:
       - 'webapp/**'
       - 'Dockerfile'
       - '.dockerignore'
+      - '.trivyignore'
       - '.github/workflows/gitops-build-push.yaml'
       - '.github/workflows/run-container_images_scan.yml'
   workflow_dispatch:
@@ -63,6 +64,8 @@ jobs:
           format: 'table'
           exit-code: '1'
           severity: 'CRITICAL,HIGH'
+          # Accepted-risk exceptions (each with an expiry date)
+          trivyignores: '.trivyignore'
 
       # 3) Only reached if the scan passed: push the same image (reuses the build cache)
       - name: Push image

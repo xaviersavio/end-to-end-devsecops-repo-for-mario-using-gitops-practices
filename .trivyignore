@@ -1,0 +1,22 @@
+# Trivy vulnerability exceptions (accepted risk).
+# Each entry stops being ignored automatically on its exp: date.
+#
+# Accepted 2026-12-22.
+# All six are in nginx 1.30.6 (base image nginxinc/nginx-unprivileged:1.30-alpine),
+# fixed in nginx 1.30.7. No base image with 1.30.7 was published at the time.
+# The image serves a static site over plain HTTP on 8080: no TLS, no HTTP/2,
+# no mail module, no resolver configured.
+# Action: remove these lines once the base image ships nginx >= 1.30.7.
+
+# CRITICAL - use-after-free in mail module (mail module not used)
+CVE-2026-113425 exp:2027-01-21
+# CRITICAL - use-after-free in worker process with specific features
+CVE-2026-121810 exp:2027-01-21
+# CRITICAL - HTTP/2 flow control window overflow (HTTP/2 not enabled)
+CVE-2026-123007 exp:2027-01-21
+# CRITICAL - use-after-free in worker process with specific features
+CVE-2026-123633 exp:2027-01-21
+# HIGH - DoS via crafted TLS connection (TLS not enabled)
+CVE-2026-118899 exp:2027-01-21
+# HIGH - use-after-free in resolver (resolver not configured)
+CVE-2026-123634 exp:2027-01-21
