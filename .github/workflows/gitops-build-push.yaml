@@ -10,6 +10,7 @@ on:
       - 'Dockerfile'
       - '.dockerignore'
       - '.github/workflows/gitops-build-push.yaml'
+      - '.github/workflows/run-container_images_scan.yml'
   workflow_dispatch:
 
 env:
