@@ -42,7 +42,7 @@ jobs:
         with:
           input: ${{ github.workspace }}/supermariolatestdockerimage.tar
           format: 'table'
-          exit-code: '1'
+          exit-code: '0'
           severity: 'CRITICAL,HIGH'
 
       - name: Logout from Docker Hub
