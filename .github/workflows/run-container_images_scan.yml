@@ -1,0 +1,50 @@
+name: Run-container-image-scan
+
+on:
+  # Manual run: pick which image tag to scan (defaults to latest)
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Image tag to scan'
+        required: true
+        default: 'latest'
+  # Automatic run after the Docker build/push workflow finishes successfully
+  workflow_run:
+    workflows: ["Docker-build-push"]
+    types: [completed]
+
+env:
+  IMAGE_NAME: docker.io/xaviersavio1978/supermariagitops
+  VERSION: ${{ github.event.inputs.tag || 'latest' }}
+
+permissions:
+  contents: read
+
+jobs:
+  run_container_image_scan_on_supermario_docker_image:
+    name: trivy-image-scan
+    runs-on: ubuntu-latest
+    # Skip if triggered by a failed build
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+
+    steps:
+      - name: Login to Docker Hub
+        run: echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+
+      - name: Get Docker image from Docker Hub
+        run: |
+          docker pull ${{ env.IMAGE_NAME }}:${{ env.VERSION }}
+          docker save -o supermariolatestdockerimage.tar ${{ env.IMAGE_NAME }}:${{ env.VERSION }}
+
+      - name: Run Trivy vulnerability scanner in tarball mode
+        # Pinned to the commit of v0.36.0 (tags can be moved; commit SHAs cannot)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          input: ${{ github.workspace }}/supermariolatestdockerimage.tar
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Logout from Docker Hub
+        if: always()
+        run: docker logout
