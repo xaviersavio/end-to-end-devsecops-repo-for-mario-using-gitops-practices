@@ -27,7 +27,7 @@ spec:
       containers:
         - name: supermario
           # GitOps: pin a specific build tag (not :latest). Update this tag to deploy a new version.
-          image: xaviersavio1978/supermariagitops:8
+          image: xaviersavio1978/supermariagitops:9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
