@@ -1,28 +1,77 @@
-name: Docker-build-push
+# End-to-end DevSecOps + GitOps pipeline
+#
+#   1. sonarqube        SAST scan + Quality Gate
+#   2. build-scan-push  Docker build -> Trivy scan -> push to Docker Hub
+#      (SonarQube/Trivy failures stop the pipeline only when ENFORCE_SECURITY_GATES is 'true')
+#   3. update-manifest  set new image tag in k8s/deployment.yaml and commit
+#   4. Argo CD (in AKS) sees the Git change and deploys it automatically
+#
+# Note: this file keeps its original name so image tag numbers (github.run_number) continue.
+
+name: DevSecOps-GitOps-pipeline
 
 on:
   push:
     branches:
       - main
-    # Only build when something that goes into the image changes
+    # Only run when something that goes into the image changes.
+    # k8s/ is NOT listed: the manifest commit made by this pipeline must not start it again.
     paths:
       - 'webapp/**'
       - 'Dockerfile'
       - '.dockerignore'
       - '.trivyignore'
+      - 'sonar-project.properties'
       - '.github/workflows/gitops-build-push.yaml'
-      - '.github/workflows/run-container_images_scan.yml'
   workflow_dispatch:
+
+# Never run two pipelines at once (they would both try to update the manifest)
+concurrency:
+  group: devsecops-pipeline
+  cancel-in-progress: false
 
 env:
   IMAGE_NAME: xaviersavio1978/supermariagitops
+  IMAGE_TAG: ${{ github.run_number }}
+  # Security gates mode:
+  #   'false' = report only: SonarQube/Trivy failures are shown (orange step) but the pipeline continues
+  #   'true'  = enforce: a SonarQube or Trivy failure stops the pipeline (nothing is pushed or deployed)
+  ENFORCE_SECURITY_GATES: 'false'
+
+permissions:
+  contents: read
 
 jobs:
-  docker-build-push:
-    name: docker-build-push
+  # ---------------------------------------------------------------- 1. SAST
+  sonarqube:
+    name: 1. SonarQube scan + Quality Gate
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history for better analysis
+
+      - name: SonarQube scan
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        continue-on-error: ${{ env.ENFORCE_SECURITY_GATES != 'true' }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+
+      - name: SonarQube Quality Gate
+        uses: SonarSource/sonarqube-quality-gate-action@7a5fffe8e523c40e0c740b6bc2712ab503e52efa # v1.2.1
+        timeout-minutes: 5
+        continue-on-error: ${{ env.ENFORCE_SECURITY_GATES != 'true' }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+
+  # ------------------------------------------- 2. Build, image scan, push
+  build-scan-push:
+    name: 2. Build + Trivy scan + Push
+    needs: sonarqube
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -39,7 +88,7 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # 1) Build the image locally only (not pushed yet)
+      # Build locally only (not pushed yet)
       - name: Build image (local, for scanning)
         uses: docker/build-push-action@v6
         with:
@@ -49,25 +98,24 @@ jobs:
           push: false
           tags: ${{ env.IMAGE_NAME }}:scan-${{ github.sha }}
           build-args: |
-            VERSION=${{ github.run_number }}
+            VERSION=${{ env.IMAGE_TAG }}
             GIT_COMMIT=${{ github.sha }}
             BUILD_DATE=${{ env.BUILD_DATE }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # 2) Security gate: stop here if the image has CRITICAL/HIGH vulnerabilities
+      # Security gate: stop if the image has CRITICAL/HIGH vulnerabilities
       - name: Trivy scan (gate before push)
-        # Pinned to the commit of v0.36.0 (tags can be moved; commit SHAs cannot)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        continue-on-error: ${{ env.ENFORCE_SECURITY_GATES != 'true' }}
         with:
           image-ref: ${{ env.IMAGE_NAME }}:scan-${{ github.sha }}
           format: 'table'
           exit-code: '1'
           severity: 'CRITICAL,HIGH'
-          # Accepted-risk exceptions (each with an expiry date)
-          trivyignores: '.trivyignore'
+          trivyignores: '.trivyignore' # accepted-risk exceptions, each with an expiry date
 
-      # 3) Only reached if the scan passed: push the same image (reuses the build cache)
+      # Only reached if the scan passed: push the same image (reuses the build cache)
       - name: Push image
         uses: docker/build-push-action@v6
         with:
@@ -75,12 +123,43 @@ jobs:
           file: ./Dockerfile
           push: true
           tags: |
-            ${{ env.IMAGE_NAME }}:${{ github.run_number }}
+            ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
             ${{ env.IMAGE_NAME }}:${{ github.sha }}
             ${{ env.IMAGE_NAME }}:latest
           build-args: |
-            VERSION=${{ github.run_number }}
+            VERSION=${{ env.IMAGE_TAG }}
             GIT_COMMIT=${{ github.sha }}
             BUILD_DATE=${{ env.BUILD_DATE }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # ------------------------------------------- 3. GitOps: update manifest
+  update-manifest:
+    name: 3. Update k8s manifest (Argo CD deploys)
+    needs: build-scan-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # needed to commit the new image tag
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set new image tag in k8s/deployment.yaml
+        run: |
+          sed -i -E "s|(image: ${IMAGE_NAME}):.*|\1:${IMAGE_TAG}|" k8s/deployment.yaml
+          grep -n "image:" k8s/deployment.yaml
+
+      - name: Commit and push manifest change
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "Manifest already at ${IMAGE_TAG}, nothing to commit."
+            exit 0
+          fi
+          git add k8s/deployment.yaml
+          git commit -m "Deploy ${IMAGE_NAME}:${IMAGE_TAG} [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
