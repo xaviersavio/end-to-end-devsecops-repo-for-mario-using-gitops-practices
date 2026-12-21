@@ -1,6 +1,13 @@
 # Infinite Mario - static HTML5/JavaScript game served by NGINX.
 # Uses the unprivileged NGINX image: runs as a non-root user and listens on 8080.
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+# 1.30 = current NGINX stable branch.
+FROM nginxinc/nginx-unprivileged:1.30-alpine
+
+# Apply the latest Alpine security patches on top of the base image,
+# then switch back to the image's non-root user (uid 101 = nginx).
+USER root
+RUN apk upgrade --no-cache
+USER 101
 
 # Build-time values (pass from CI with --build-arg; defaults used for local builds)
 ARG VERSION=latest
@@ -12,7 +19,7 @@ LABEL org.opencontainers.image.title="mario" \
       org.opencontainers.image.description="Infinite Mario HTML5 game served by NGINX (DevSecOps/GitOps demo)" \
       org.opencontainers.image.authors="xaviersavio" \
       org.opencontainers.image.source="https://github.com/xaviersavio/end-to-end-devsecops-repo-for-mario-using-gitops-practices" \
-      org.opencontainers.image.base.name="nginxinc/nginx-unprivileged:1.28-alpine" \
+      org.opencontainers.image.base.name="nginxinc/nginx-unprivileged:1.30-alpine" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${GIT_COMMIT}" \
       org.opencontainers.image.created="${BUILD_DATE}"
