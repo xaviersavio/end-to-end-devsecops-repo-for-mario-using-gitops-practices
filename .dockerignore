@@ -1,0 +1,7 @@
+.git
+.github
+demo
+README.md
+sonar-project.properties
+Dockerfile
+.dockerignore
