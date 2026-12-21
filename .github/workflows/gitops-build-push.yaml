@@ -20,9 +20,8 @@ on:
       - 'webapp/**'
       - 'Dockerfile'
       - '.dockerignore'
-      - '.trivyignore'
-      - 'sonar-project.properties'
-      - '.github/workflows/gitops-build-push.yaml'
+    # Changes to .trivyignore, sonar-project.properties or this workflow don't start a run:
+    # use Actions -> DevSecOps-GitOps-pipeline -> Run workflow to test them.
   workflow_dispatch:
 
 # Never run two pipelines at once (they would both try to update the manifest)
